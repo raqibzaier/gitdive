@@ -1,0 +1,89 @@
+GitDive
+
+Portions of the desktop engine (src-tauri/src/engine/desktop) are derived from
+DeskDive, Copyright (c) 2026 DeskDive contributors, licensed MIT OR Apache-2.0
+(https://github.com/lymvista/DeskDive).
+
+Design and protocol credits
+---------------------------
+The following projects informed GitDive's interfaces. No upstream application
+code or model weights are bundled here.
+
+opendyv
+Copyright 2026 Paul Otto
+https://github.com/OttoOps/opendyv
+Streaming control protocol. Apache-2.0.
+
+open-skydive
+Copyright (c) 2026 The Open Skydive contributors
+https://github.com/Rikinshah787/open-skydive
+Live audio, video and local control. MIT OR Apache-2.0.
+
+freefall
+Copyright (c) 2026 Freefall contributors
+https://github.com/walidboulanouar/freefall
+Streaming actions and separate verification. MIT.
+
+OPENDIVE
+https://github.com/the-ternellius/OPENDIVE
+Planning and motor separation. Apache-2.0 portions only.
+The GPL-licensed asr/ helper is excluded.
+
+Steelman-Labs/dexter
+https://github.com/Steelman-Labs/dexter
+Visual motor observations and timed pointer actions. Apache-2.0.
+
+Rust dependencies
+-----------------
+tiny-skia 0.12.0
+Copyright (c) 2011 Google Inc. All rights reserved.
+Copyright (c) 2020 Yevhenii Reizner All rights reserved.
+https://github.com/linebender/tiny-skia
+Overlay rasterization. BSD-3-Clause.
+
+self_cell 1.3.0
+https://github.com/Voultapher/self_cell
+GitDive uses this dependency of cosmic-text under its Apache-2.0 option.
+
+r-efi 7.2.0
+https://github.com/r-efi/r-efi
+GitDive selects Apache-2.0 for this target-specific dependency.
+
+Bundled web fonts (site/assets/fonts)
+-------------------------------------
+JetBrains Mono
+Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+SIL Open Font License 1.1.
+
+Plus Jakarta Sans
+Copyright 2020 The Plus Jakarta Sans Project Authors (https://github.com/tokotype/PlusJakartaSans)
+SIL Open Font License 1.1.
+
+Space Grotesk
+Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)
+SIL Open Font License 1.1.
+
+License texts
+-------------
+THIRD_PARTY_LICENSES/Apache-2.0.txt applies to opendyv, open-skydive,
+OPENDIVE, Steelman-Labs/dexter, self_cell and r-efi as indicated above.
+THIRD_PARTY_LICENSES/OFL-1.1.txt applies to JetBrains Mono, Plus Jakarta Sans,
+and Space Grotesk under site/assets/fonts/.
+THIRD_PARTY_LICENSES/open-skydive-MIT.txt
+THIRD_PARTY_LICENSES/freefall-MIT.txt
+THIRD_PARTY_LICENSES/tiny-skia-BSD-3-Clause.txt
+
+
+Trademarks
+----------
+Gemini, Claude, ChatGPT and their logos are trademarks of their respective owners (Google, Anthropic, OpenAI). They are used only to identify the AI provider in use (nominative use). GitDive is independent and is not affiliated with, sponsored or endorsed by them. These marks are not covered by this project's license.
+
+If a trademark owner requests removal, the corresponding logo will be removed promptly.
+
+
+Cursor assets (public/cursor)
+----------------------------
+Blueness Insanity Cursor Set
+By: Marz {Matt} (http://www.rw-designer.com/user/6180)
+Source: http://www.rw-designer.com/cursor-set/blue-insanity-d
+License: Creative Commons Attribution (CC BY)

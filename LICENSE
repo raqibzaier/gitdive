@@ -1,0 +1,16 @@
+GitDive is licensed under either of
+
+  * Apache License, Version 2.0 (LICENSE-APACHE)
+  * MIT license (LICENSE-MIT)
+
+at your option.
+
+Copyright (c) 2026 raqibzaier (original code: MCP server, Notch UI,
+closed-loop pointer control, Win32 sensor/UIA integration).
+
+Files under src-tauri/src/engine/desktop/ are derived from DeskDive
+(Copyright (c) 2026 DeskDive contributors, MIT OR Apache-2.0). Their original
+copyright notices must be preserved; see NOTICE.
+
+Provider logos (Gemini, Claude, ChatGPT) are trademarks of their owners and are
+NOT covered by this license.

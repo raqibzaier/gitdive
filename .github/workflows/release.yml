@@ -43,3 +43,12 @@ jobs:
             src-tauri/target/release/bundle/nsis/*-setup.exe
             src-tauri/target/release/bundle/msi/*.msi
           generate_release_notes: true
+
+      - name: Delete older releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $current = "${{ github.ref_name }}"
+          gh release list --json tagName --jq '.[].tagName' | Where-Object { $_ -and $_ -ne $current } | ForEach-Object {
+            gh release delete $_ --yes --cleanup-tag
+          }

@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { Download, Sparkles, X } from "lucide-react";
 
 interface UpdateInfo {
   currentVersion: string;
@@ -81,71 +80,71 @@ export function UpdaterView() {
   }
 
   return (
-    <div className="w-screen h-screen flex items-center justify-center p-2 select-none bg-transparent">
-      <div className="w-full h-full rounded-2xl bg-zinc-950/95 border border-white/15 shadow-[0_16px_48px_rgba(0,0,0,0.85)] text-white flex flex-col justify-between p-5 backdrop-blur-xl">
-        <div>
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-400">
-                <Sparkles className="w-4 h-4" />
-              </div>
-              <div>
-                <h2 className="text-sm font-semibold tracking-tight text-white">
-                  GitDive Update Available
-                </h2>
-                <p className="text-xs text-zinc-400">
-                  v{update.currentVersion} &rarr;{" "}
-                  <span className="text-sky-400 font-medium">v{update.latestVersion}</span>
-                </p>
-              </div>
-            </div>
-            <button
-              onClick={() => handleDismiss()}
-              disabled={installing}
-              className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors disabled:opacity-40"
-              title="Close"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="mt-3 rounded-xl bg-white/[0.04] border border-white/10 p-3 max-h-24 overflow-y-auto text-xs text-zinc-300 leading-relaxed whitespace-pre-wrap">
-            {update.releaseNotes?.trim() || "Bug fixes and performance improvements."}
-          </div>
-
-          {error && (
-            <p className="mt-2 text-xs text-rose-400 truncate" title={error}>
-              {error}
+    <div
+      className="w-screen h-screen flex flex-col justify-between bg-[#F9F9F9] dark:bg-[#202020] text-[#1A1A1A] dark:text-[#F3F3F3] select-none"
+      style={{ fontFamily: "'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif" }}
+    >
+      <div className="p-5 flex-1 flex flex-col gap-3 overflow-hidden">
+        <div className="flex items-center gap-3">
+          <img
+            src="/GitDive.svg"
+            alt="GitDive"
+            className="w-[38px] h-[38px] rounded-md shrink-0 dark:invert"
+          />
+          <div className="min-w-0">
+            <h1 className="text-[14px] font-semibold leading-[1.3]">
+              Update available: v{update.latestVersion}
+            </h1>
+            <p className="text-[12px] text-[#5C5C5C] dark:text-[#A6A6A6] leading-[1.3] mt-0.5">
+              Installed version: v{update.currentVersion}
             </p>
-          )}
+          </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 pt-3">
-          <button
-            onClick={() => handleDismiss(update.latestVersion)}
-            disabled={installing}
-            className="px-3 py-1.5 rounded-lg text-xs text-zinc-400 hover:text-white hover:bg-white/5 transition-colors disabled:opacity-40"
-          >
-            Skip v{update.latestVersion}
-          </button>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => handleDismiss()}
-              disabled={installing}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-300 bg-white/5 hover:bg-white/10 border border-white/10 transition-colors disabled:opacity-40"
-            >
-              Later
-            </button>
-            <button
-              onClick={handleInstall}
-              disabled={installing}
-              className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-zinc-950 bg-sky-400 hover:bg-sky-300 transition-colors flex items-center gap-1.5 disabled:opacity-60"
-            >
-              <Download className="w-3.5 h-3.5" />
-              {installing ? "Downloading..." : "Update Now"}
-            </button>
+        {update.releaseNotes?.trim() ? (
+          <div className="flex-1 min-h-0 overflow-y-auto rounded-[4px] bg-white dark:bg-[#2B2B2B] border border-[#E5E5E5] dark:border-[#3A3A3A] px-3 py-2 text-[12px] text-[#3B3B3B] dark:text-[#D4D4D4] whitespace-pre-wrap leading-relaxed">
+            {update.releaseNotes}
           </div>
+        ) : (
+          <p className="text-[12.5px] text-[#5C5C5C] dark:text-[#A6A6A6]">
+            A new version of GitDive is ready to download and install.
+          </p>
+        )}
+
+        {error && (
+          <p className="text-[12px] text-[#C42B1C] dark:text-[#FF99A4] truncate" title={error}>
+            {error}
+          </p>
+        )}
+      </div>
+
+      <div className="px-5 py-3 bg-[#F3F3F3] dark:bg-[#282828] border-t border-[#E5E5E5] dark:border-[#333333] flex items-center justify-between gap-2">
+        <button
+          type="button"
+          disabled={installing}
+          onClick={() => handleDismiss(update.latestVersion)}
+          className="text-[12px] text-[#5C5C5C] dark:text-[#A6A6A6] hover:text-[#1A1A1A] dark:hover:text-white disabled:opacity-50 cursor-pointer"
+        >
+          Skip this version
+        </button>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={installing}
+            onClick={() => handleDismiss()}
+            className="h-[30px] px-4 rounded-[4px] text-[12.5px] font-medium bg-white dark:bg-[#323232] border border-[#D1D1D1] dark:border-[#454545] hover:bg-[#F5F5F5] dark:hover:bg-[#3B3B3B] disabled:opacity-50 cursor-pointer"
+          >
+            Later
+          </button>
+          <button
+            type="button"
+            disabled={installing}
+            onClick={handleInstall}
+            className="h-[30px] px-4 rounded-[4px] text-[12.5px] font-medium bg-[#0067C0] hover:bg-[#005A9E] active:bg-[#004C87] text-white disabled:opacity-60 cursor-pointer"
+          >
+            {installing ? "Downloading..." : "Update"}
+          </button>
         </div>
       </div>
     </div>

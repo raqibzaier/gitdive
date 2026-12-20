@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { UpdaterView } from "./UpdaterView";
 
 export type AgentStatus = "idle" | "ready" | "waiting" | "active" | "thinking" | "error";
 export type AgentProvider = "gitdive" | "gemini" | "claude" | "openai";
@@ -65,6 +66,11 @@ const STATUS_DOT: Record<Exclude<AgentStatus, "idle">, { color: string; glow: st
 };
 
 export default function App() {
+  const view = new URLSearchParams(window.location.search).get("view");
+  if (view === "updater") {
+    return <UpdaterView />;
+  }
+
   const [agent, setAgent] = useState<AgentState>(DEFAULT_STATE);
   const [waitingSecs, setWaitingSecs] = useState<number>(0);
   const [showLockWarning, setShowLockWarning] = useState<boolean>(false);

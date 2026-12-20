@@ -3,6 +3,7 @@
 #[path = "engine/lib.rs"]
 mod engine;
 mod mcp_server;
+mod updater;
 
 use tauri::Manager;
 use tokio::sync::broadcast;
@@ -68,6 +69,13 @@ fn main() {
 
     let tx_setup = tx.clone();
     tauri::Builder::default()
+        .manage(updater::UpdaterState::default())
+        .invoke_handler(tauri::generate_handler![
+            updater::check_for_update_now,
+            updater::get_pending_update,
+            updater::dismiss_update_window,
+            updater::install_update,
+        ])
         .setup(move |app| {
             if let Some(window) = app.get_webview_window("notch") {
                 let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
@@ -148,6 +156,7 @@ fn main() {
                     }
                 });
             }
+            updater::start_background_updater(app.handle().clone());
             Ok(())
         })
         .run(tauri::generate_context!())

@@ -298,7 +298,27 @@ pub async fn install_update(
             .arg(&temp_path)
             .spawn()
     } else {
-        std::process::Command::new(&temp_path).spawn()
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+            let escaped = temp_path.to_string_lossy().replace('\'', "''");
+            let ps_script = format!(
+                "Start-Sleep -Seconds 1; \
+                 Start-Process -FilePath '{}' -ArgumentList '/S' -Wait; \
+                 $exe = Join-Path $env:LOCALAPPDATA 'GitDive\\gitdive.exe'; \
+                 if (Test-Path $exe) {{ Start-Process -FilePath $exe }}",
+                escaped
+            );
+            std::process::Command::new("powershell")
+                .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps_script])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            std::process::Command::new(&temp_path).spawn()
+        }
     };
 
     launch_res.map_err(|e| format!("Failed to launch installer: {e}"))?;

@@ -35,6 +35,11 @@ While the agent is running, GitDive shows a small Notch at the top of your scree
 
 | Tool | What it does |
 | :--- | :--- |
+| `desktop_snapshot` | Builds a compact UIA Shadow-DOM snapshot of a window without taking a screenshot. |
+| `desktop_invoke` | Runs direct UIA patterns (`Invoke`, `Value`, `Toggle`, `Select`) on an element without moving the mouse. |
+| `desktop_batch` | Executes a multi-step sequence inside one window with fail-fast stopping on error. |
+| `desktop_workflow` | Saves, lists, and replays reusable app workflows across runs. |
+| `desktop_ocr` | Reads text and finds targets on owner-drawn canvases using local OCR (with optional OmniParser V2 fallback). |
 | `desktop_observe` | Takes a screenshot of all monitors, one monitor, or a cropped region, and returns screen geometry. |
 | `desktop_act` | Runs `move`, `click`, `drag`, `scroll`, `text`, or `key`, with optional UIA targeting and position checks. |
 | `desktop_locate` | Finds UI elements through Windows UI Automation without moving the mouse. |

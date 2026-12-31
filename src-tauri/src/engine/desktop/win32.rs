@@ -1,9 +1,13 @@
 //! Physical-pixel Win32 desktop. No window handles cross thread boundaries.
 
 pub(crate) mod gdi;
+pub mod hidden_desktop;
 mod input;
 mod sensor;
 mod uia;
+pub mod uia_cache;
+pub mod vision_ocr;
+pub mod win32_msg;
 
 use std::{
     io,

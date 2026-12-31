@@ -41,7 +41,6 @@ jobs:
         with:
           files: |
             src-tauri/target/release/bundle/nsis/*-setup.exe
-            src-tauri/target/release/bundle/msi/*.msi
           generate_release_notes: true
 
       - name: Delete older releases

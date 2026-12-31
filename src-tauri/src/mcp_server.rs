@@ -14,15 +14,24 @@ use tokio_tungstenite::accept_async;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_util::sync::CancellationToken;
 
+use crate::engine::batch::{self, BatchExecutor, BatchExpect, BatchStep};
 use crate::engine::desktop::{
     self, CaptureRequest, CoordinateMapper, DesktopBackend, DesktopError, MonitorInfo,
     MouseButton, NormPoint, Observation, Primitive, Rect, UiaElementInfo,
 };
 use crate::engine::journal::SessionJournal;
+use crate::engine::workflow::{Workflow, WorkflowStore, now_epoch_ms, sanitize_id};
+
+#[cfg(target_os = "windows")]
+use crate::engine::desktop::win32::{
+    uia_cache::{self, InvokeAction, UiaShadowCache},
+    vision_ocr, win32_msg,
+};
 
 #[cfg(target_os = "windows")]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    LoadCursorFromFileW, OCR_NORMAL, SPI_SETCURSORS, SetSystemCursor, SystemParametersInfoW,
+    GetForegroundWindow, GetWindowTextLengthW, GetWindowTextW, LoadCursorFromFileW, OCR_NORMAL,
+    SPI_SETCURSORS, SetSystemCursor, SystemParametersInfoW,
 };
 
 const DEFAULT_WS_ADDR: &str = "127.0.0.1:8787";
@@ -1517,6 +1526,8 @@ where
 {
     let mut state = SessionGeometry::new();
     let mut session_agent_name: Option<String> = None;
+    #[cfg(target_os = "windows")]
+    let uia_shadow_cache = Arc::new(UiaShadowCache::new());
 
     let mut cursor_active = false;
     let mut os_cursor_swapped = false;
@@ -1726,6 +1737,87 @@ where
                                     "session_duration_secs": { "type": "integer", "minimum": 10, "description": "Optional session duration in seconds (minimum 10) for how long the Notch/cursor session stays active before timing out." }
                                 },
                                 "required": ["action"]
+                            }
+                        },
+                        {
+                            "name": "desktop_snapshot",
+                            "description": "Capture a cached UIA Shadow-DOM snapshot of a window (defaults to foreground window) with deterministic element IDs and optional Win32 child control enumeration.",
+                            "inputSchema": {
+                                "type": "object",
+                                "properties": {
+                                    "hwnd": { "type": "integer", "description": "Target window handle (optional; defaults to foreground window)." },
+                                    "max_elements": { "type": "integer", "description": "Maximum UIA elements to capture (optional; default 250)." },
+                                    "force_refresh": { "type": "boolean", "description": "Bypass TTL cache and re-walk the UIA tree." },
+                                    "include_win32": { "type": "boolean", "description": "Also enumerate legacy Win32 child controls via win32_msg." }
+                                }
+                            }
+                        },
+                        {
+                            "name": "desktop_invoke",
+                            "description": "Directly invoke a UIA pattern (invoke, set_value, toggle, select) on a cached element ID without moving the mouse cursor.",
+                            "inputSchema": {
+                                "type": "object",
+                                "properties": {
+                                    "hwnd": { "type": "integer", "description": "Target window handle." },
+                                    "element_id": { "type": "integer", "description": "1-based element ID from desktop_snapshot." },
+                                    "action": { "type": "string", "enum": ["invoke", "set_value", "toggle", "select"] },
+                                    "value": { "type": "string", "description": "Text value when action is 'set_value'." }
+                                },
+                                "required": ["hwnd", "element_id", "action"]
+                            }
+                        },
+                        {
+                            "name": "desktop_batch",
+                            "description": "Execute a fail-fast sequence of up to 25 desktop steps (invoke, set_value, toggle, select, sleep_ms) guarded by foreground window checks and expectations.",
+                            "inputSchema": {
+                                "type": "object",
+                                "properties": {
+                                    "steps": {
+                                        "type": "array",
+                                        "maxItems": 25,
+                                        "items": {
+                                            "type": "object",
+                                            "properties": {
+                                                "action": { "type": "string" },
+                                                "target_id": { "type": "integer" },
+                                                "value": { "type": "string" },
+                                                "x": { "type": "number" },
+                                                "y": { "type": "number" },
+                                                "expect": { "type": "object" }
+                                            },
+                                            "required": ["action"]
+                                        }
+                                    },
+                                    "initial_hwnd": { "type": "integer", "description": "Expected foreground HWND (defaults to current foreground window)." },
+                                    "allow_window_change": { "type": "boolean", "description": "Allow foreground window changes between steps." }
+                                },
+                                "required": ["steps"]
+                            }
+                        },
+                        {
+                            "name": "desktop_workflow",
+                            "description": "Manage persistent desktop automation workflows (save, load, list, delete, record_outcome).",
+                            "inputSchema": {
+                                "type": "object",
+                                "properties": {
+                                    "op": { "type": "string", "enum": ["save", "load", "list", "delete", "record_outcome"] },
+                                    "id": { "type": "string", "description": "Workflow ID (for load, delete, record_outcome)." },
+                                    "workflow": { "type": "object", "description": "Workflow document (for save)." },
+                                    "ok": { "type": "boolean", "description": "Outcome flag (for record_outcome)." }
+                                },
+                                "required": ["op"]
+                            }
+                        },
+                        {
+                            "name": "desktop_ocr",
+                            "description": "Run OCR or optional OmniParser V2 UI element detection on a captured screenshot.",
+                            "inputSchema": {
+                                "type": "object",
+                                "properties": {
+                                    "endpoint": { "type": "string", "description": "Optional OmniParser V2 HTTP endpoint (https or loopback http only)." },
+                                    "monitor_id": { "type": "string", "description": "Optional monitor ID to capture." },
+                                    "max_size": { "type": "integer", "description": "Optional maximum image dimension." }
+                                }
                             }
                         }
                     ]
@@ -2250,6 +2342,16 @@ where
                         os_cursor_swapped = false;
                         json!({ "content": [{ "type": "text", "text": "{\"status\":\"stopped\"}" }] })
                     }
+                    "desktop_snapshot" => handle_desktop_snapshot(
+                        #[cfg(target_os = "windows")]
+                        Arc::clone(&uia_shadow_cache),
+                        args,
+                    )
+                    .await,
+                    "desktop_invoke" => handle_desktop_invoke(args).await,
+                    "desktop_batch" => handle_desktop_batch(args).await,
+                    "desktop_workflow" => handle_desktop_workflow(args),
+                    "desktop_ocr" => handle_desktop_ocr(backend.as_ref(), &mut state, args).await,
                     _ => json!({ "isError": true, "content": [{ "type": "text", "text": "Unknown tool" }] }),
                 };
                 Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
@@ -2282,6 +2384,379 @@ where
         }
     }
     Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn foreground_window_info() -> (u64, String) {
+    let hwnd = unsafe { GetForegroundWindow() };
+    if hwnd.is_null() {
+        return (0, String::new());
+    }
+    let len = unsafe { GetWindowTextLengthW(hwnd) };
+    let title = if len > 0 {
+        let mut buf = vec![0u16; (len as usize).saturating_add(1)];
+        let copied = unsafe { GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
+        if copied > 0 {
+            String::from_utf16_lossy(&buf[..copied as usize])
+        } else {
+            String::new()
+        }
+    } else {
+        String::new()
+    };
+    (hwnd as usize as u64, title)
+}
+
+#[cfg(target_os = "windows")]
+fn parse_invoke_action(action: &str, value: Option<&str>) -> Result<InvokeAction, String> {
+    match action {
+        "invoke" => Ok(InvokeAction::Invoke),
+        "set_value" => Ok(InvokeAction::SetValue(value.unwrap_or("").to_string())),
+        "toggle" => Ok(InvokeAction::Toggle),
+        "select" => Ok(InvokeAction::Select),
+        other => Err(format!(
+            "unsupported desktop_invoke action '{other}'; expected invoke, set_value, toggle, or select"
+        )),
+    }
+}
+
+#[cfg(target_os = "windows")]
+struct LiveBatchExecutor {
+    target_hwnd: u64,
+}
+
+#[cfg(target_os = "windows")]
+impl BatchExecutor for LiveBatchExecutor {
+    fn current_window(&mut self) -> (u64, String) {
+        foreground_window_info()
+    }
+
+    fn check_expect(&mut self, expect: &BatchExpect) -> Result<(), String> {
+        let (hwnd, title) = foreground_window_info();
+        if let Some(expected_hwnd) = expect.window_hwnd {
+            if hwnd != expected_hwnd {
+                return Err(format!(
+                    "expected foreground hwnd {expected_hwnd}, got {hwnd} ({title:?})"
+                ));
+            }
+        }
+        if let Some(substr) = &expect.window_title_contains {
+            if !title.contains(substr) {
+                return Err(format!(
+                    "expected foreground title containing {substr:?}, got {title:?}"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn run_step(&mut self, step: &BatchStep) -> Result<(), String> {
+        match step.action.as_str() {
+            "invoke" | "set_value" | "toggle" | "select" => {
+                let target_id = step.target_id.ok_or_else(|| {
+                    format!("step action '{}' requires target_id", step.action)
+                })?;
+                let hwnd = step
+                    .expect
+                    .as_ref()
+                    .and_then(|e| e.window_hwnd)
+                    .unwrap_or(self.target_hwnd);
+                let invoke_action =
+                    parse_invoke_action(&step.action, step.value.as_deref())?;
+                uia_cache::invoke_element(hwnd, target_id, invoke_action).map(|_| ())
+            }
+            "sleep_ms" => {
+                let ms = step
+                    .value
+                    .as_deref()
+                    .unwrap_or("0")
+                    .trim()
+                    .parse::<u64>()
+                    .map_err(|e| format!("invalid sleep_ms value: {e}"))?;
+                std::thread::sleep(Duration::from_millis(ms.min(10_000)));
+                Ok(())
+            }
+            other => Err(format!(
+                "unsupported batch step action '{other}'; expected invoke, set_value, toggle, select, or sleep_ms"
+            )),
+        }
+    }
+}
+
+fn mcp_json_ok(val: &Value) -> Value {
+    let text = serde_json::to_string(val).unwrap_or_else(|_| "{}".to_string());
+    json!({ "content": [{ "type": "text", "text": text }] })
+}
+
+fn mcp_err(msg: impl Into<String>) -> Value {
+    json!({ "isError": true, "content": [{ "type": "text", "text": msg.into() }] })
+}
+
+#[cfg(target_os = "windows")]
+async fn handle_desktop_snapshot(cache: Arc<UiaShadowCache>, args: &Value) -> Value {
+    let explicit_hwnd = args["hwnd"].as_u64();
+    let max_elements = args["max_elements"]
+        .as_u64()
+        .map(|v| usize::try_from(v).unwrap_or(usize::MAX))
+        .unwrap_or(0);
+    let force_refresh = args["force_refresh"].as_bool().unwrap_or(false);
+    let include_win32 = args["include_win32"].as_bool().unwrap_or(false);
+
+    let res = tokio::task::spawn_blocking(move || {
+        let hwnd = explicit_hwnd.unwrap_or_else(|| foreground_window_info().0);
+        if hwnd == 0 {
+            return Err("no foreground window found and no hwnd provided".to_string());
+        }
+        let tree = cache.snapshot(hwnd, max_elements, force_refresh)?;
+        let mut out = serde_json::to_value(&tree)
+            .map_err(|e| format!("failed to serialize snapshot: {e}"))?;
+        if include_win32 {
+            if let Some(obj) = out.as_object_mut() {
+                match win32_msg::list_child_controls(hwnd) {
+                    Ok(controls) => {
+                        obj.insert(
+                            "win32_controls".to_string(),
+                            serde_json::to_value(controls).unwrap_or(Value::Array(vec![])),
+                        );
+                    }
+                    Err(e) => {
+                        obj.insert("win32_controls_error".to_string(), Value::String(e));
+                    }
+                }
+            }
+        }
+        Ok(out)
+    })
+    .await;
+
+    match res {
+        Ok(Ok(val)) => mcp_json_ok(&val),
+        Ok(Err(e)) => mcp_err(e),
+        Err(e) => mcp_err(format!("snapshot task failed: {e}")),
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+async fn handle_desktop_snapshot(_args: &Value) -> Value {
+    mcp_err("desktop_snapshot is only supported on Windows")
+}
+
+#[cfg(target_os = "windows")]
+async fn handle_desktop_invoke(args: &Value) -> Value {
+    let Some(hwnd) = args["hwnd"].as_u64() else {
+        return mcp_err("missing required integer parameter: hwnd");
+    };
+    let Some(element_id) = args["element_id"]
+        .as_u64()
+        .and_then(|v| u32::try_from(v).ok())
+    else {
+        return mcp_err("missing or invalid required integer parameter: element_id");
+    };
+    let Some(action_str) = args["action"].as_str() else {
+        return mcp_err("missing required string parameter: action");
+    };
+    let invoke_action = match parse_invoke_action(action_str, args["value"].as_str()) {
+        Ok(a) => a,
+        Err(e) => return mcp_err(e),
+    };
+
+    let res = tokio::task::spawn_blocking(move || {
+        uia_cache::invoke_element(hwnd, element_id, invoke_action)
+    })
+    .await;
+
+    match res {
+        Ok(Ok(detail)) => mcp_json_ok(&json!({ "status": "ok", "detail": detail })),
+        Ok(Err(e)) => mcp_err(e),
+        Err(e) => mcp_err(format!("invoke task failed: {e}")),
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+async fn handle_desktop_invoke(_args: &Value) -> Value {
+    mcp_err("desktop_invoke is only supported on Windows")
+}
+
+#[cfg(target_os = "windows")]
+async fn handle_desktop_batch(args: &Value) -> Value {
+    let steps: Vec<BatchStep> = match args.get("steps") {
+        Some(v) => match serde_json::from_value(v.clone()) {
+            Ok(s) => s,
+            Err(e) => return mcp_err(format!("invalid steps array: {e}")),
+        },
+        None => return mcp_err("missing required array parameter: steps"),
+    };
+    let explicit_hwnd = args["initial_hwnd"].as_u64();
+    let allow_window_change = args["allow_window_change"].as_bool().unwrap_or(false);
+
+    let res = tokio::task::spawn_blocking(move || {
+        let initial_hwnd = explicit_hwnd.unwrap_or_else(|| foreground_window_info().0);
+        let mut exec = LiveBatchExecutor {
+            target_hwnd: initial_hwnd,
+        };
+        batch::execute_batch(&steps, initial_hwnd, allow_window_change, &mut exec)
+    })
+    .await;
+
+    match res {
+        Ok(report) => match serde_json::to_value(&report) {
+            Ok(val) => mcp_json_ok(&val),
+            Err(e) => mcp_err(format!("failed to serialize batch report: {e}")),
+        },
+        Err(e) => mcp_err(format!("batch task failed: {e}")),
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+async fn handle_desktop_batch(_args: &Value) -> Value {
+    mcp_err("desktop_batch is only supported on Windows")
+}
+
+fn handle_desktop_workflow(args: &Value) -> Value {
+    let Some(op) = args["op"].as_str() else {
+        return mcp_err("missing required string parameter: op");
+    };
+    let store = WorkflowStore::open_default();
+    match op {
+        "save" => {
+            let Some(wf_val) = args.get("workflow") else {
+                return mcp_err("op 'save' requires 'workflow' object");
+            };
+            let mut wf: Workflow = match serde_json::from_value(wf_val.clone()) {
+                Ok(w) => w,
+                Err(e) => return mcp_err(format!("invalid workflow object: {e}")),
+            };
+            if wf.id.trim().is_empty() {
+                wf.id = sanitize_id(&wf.name);
+            }
+            if wf.updated_at_ms == 0 {
+                wf.updated_at_ms = now_epoch_ms();
+            }
+            match store.save(&wf) {
+                Ok(path) => mcp_json_ok(&json!({
+                    "status": "saved",
+                    "path": path.to_string_lossy(),
+                    "workflow": wf,
+                })),
+                Err(e) => mcp_err(e.to_string()),
+            }
+        }
+        "load" => {
+            let Some(id) = args["id"].as_str() else {
+                return mcp_err("op 'load' requires 'id' string");
+            };
+            match store.load(id) {
+                Ok(wf) => match serde_json::to_value(&wf) {
+                    Ok(v) => mcp_json_ok(&v),
+                    Err(e) => mcp_err(e.to_string()),
+                },
+                Err(e) => mcp_err(e.to_string()),
+            }
+        }
+        "list" => match store.list() {
+            Ok(list) => match serde_json::to_value(&list) {
+                Ok(v) => mcp_json_ok(&json!({ "workflows": v })),
+                Err(e) => mcp_err(e.to_string()),
+            },
+            Err(e) => mcp_err(e.to_string()),
+        },
+        "delete" => {
+            let Some(id) = args["id"].as_str() else {
+                return mcp_err("op 'delete' requires 'id' string");
+            };
+            match store.delete(id) {
+                Ok(()) => mcp_json_ok(&json!({ "status": "deleted", "id": id })),
+                Err(e) => mcp_err(e.to_string()),
+            }
+        }
+        "record_outcome" => {
+            let Some(id) = args["id"].as_str() else {
+                return mcp_err("op 'record_outcome' requires 'id' string");
+            };
+            let Some(ok) = args["ok"].as_bool() else {
+                return mcp_err("op 'record_outcome' requires boolean 'ok'");
+            };
+            match store.record_outcome(id, ok) {
+                Ok(wf) => match serde_json::to_value(&wf) {
+                    Ok(v) => mcp_json_ok(&v),
+                    Err(e) => mcp_err(e.to_string()),
+                },
+                Err(e) => mcp_err(e.to_string()),
+            }
+        }
+        other => mcp_err(format!(
+            "unknown desktop_workflow op '{other}'; expected save, load, list, delete, or record_outcome"
+        )),
+    }
+}
+
+#[cfg(target_os = "windows")]
+async fn handle_desktop_ocr(
+    backend: &dyn DesktopBackend,
+    state: &mut SessionGeometry,
+    args: &Value,
+) -> Value {
+    let endpoint = args["endpoint"].as_str().map(str::trim).filter(|s| !s.is_empty());
+    if let Some(ep) = endpoint {
+        if let Err(e) = vision_ocr::validate_omniparser_endpoint(ep) {
+            return mcp_err(e);
+        }
+    }
+
+    let max_size = args["max_size"].as_u64().map(|v| {
+        let clamped = v.min(u64::from(u32::MAX)) as u32;
+        (clamped, clamped)
+    });
+    let req = CaptureRequest {
+        monitor_id: args["monitor_id"].as_str().map(String::from),
+        max_size,
+    };
+    let obs = match backend.observe(req).await {
+        Ok(o) => o,
+        Err(e) => return mcp_err(e.to_string()),
+    };
+    apply_observation_state(&obs, backend, state);
+
+    let mut png_bytes = Vec::new();
+    let enc = PngEncoder::new(&mut png_bytes);
+    if let Err(e) = enc.write_image(
+        obs.frame.as_raw(),
+        obs.frame.width(),
+        obs.frame.height(),
+        ExtendedColorType::Rgba8,
+    ) {
+        return mcp_err(format!("failed to encode screenshot PNG: {e}"));
+    }
+
+    if let Some(ep) = endpoint {
+        match vision_ocr::omniparser_detect(ep, &png_bytes).await {
+            Ok(elements) => mcp_json_ok(&json!({
+                "backend": "omniparser",
+                "endpoint": ep,
+                "image_width": obs.frame.width(),
+                "image_height": obs.frame.height(),
+                "elements": elements,
+            })),
+            Err(e) => mcp_err(e),
+        }
+    } else {
+        match vision_ocr::ocr_image_bytes(&png_bytes) {
+            Ok(ocr) => match serde_json::to_value(&ocr) {
+                Ok(v) => mcp_json_ok(&v),
+                Err(e) => mcp_err(e.to_string()),
+            },
+            Err(e) => mcp_err(e),
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+async fn handle_desktop_ocr(
+    _backend: &dyn DesktopBackend,
+    _state: &mut SessionGeometry,
+    _args: &Value,
+) -> Value {
+    mcp_err("desktop_ocr is only supported on Windows")
 }
 
 #[cfg(test)]
